@@ -1,0 +1,38 @@
+name: Build Windows
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build tinyasr.dll
+        shell: bash
+        run: |
+          git clone https://github.com/dkaraush/tinyasr ../tinyasr
+          cd ../tinyasr
+          git checkout b96f6cd1c8d98f86b74098f58cad70a89b64b7c6
+          cargo rustc --release --lib --features c-api --crate-type cdylib
+      - name: Build app
+        run: |
+          flutter create --platforms=windows --project-name goftar .
+          flutter pub get
+          flutter build windows --release
+      - name: Bundle DLL, models, ffmpeg
+        shell: bash
+        run: |
+          OUT=build/windows/x64/runner/Release
+          mkdir -p $OUT/models
+          cp ../tinyasr/target/release/tinyasr.dll ../tinyasr/LICENSE $OUT/
+          for f in en-fa.tzf silero_vad.onnx tinypar.tpar; do
+            gzip -dc ../tinyasr/models/$f.gz > $OUT/models/$f
+          done
+          curl -fL -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          7z e ff.zip -o$OUT ffmpeg.exe -r -y
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goftar-windows
+          path: build/windows/x64/runner/Release/
